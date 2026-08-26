@@ -12,21 +12,25 @@ def func(queue: JoinableQueue, output: Path):
         images = queue.get()
 
         fname = uuid.uuid4().hex
-        path = output.joinpath(fname)
-        dst = path.with_suffix('.zip')
-        Logger.info('%s (%d)', dst, len(images))
+        dest = output.joinpath(fname).with_suffix('.zip')
+        Logger.info('%s (%d)', dest, len(images))
 
-        with ZipFile(dst, 'w', compression=ZIP_DEFLATED) as fp:
+        with ZipFile(dest, 'w', compression=ZIP_DEFLATED) as fp:
             for i in images:
-                arcname = path.joinpath(i)
+                arcname = Path(fname, i.name)
                 fp.write(i, arcname=arcname)
 
         queue.task_done()
 
 def walk(root: Path) -> Iterator[Path]:
+    ftypes = {
+        '.nef',
+        '.jpg',
+    }
+
     for p in root.iterdir():
         if not p.is_dir():
-            if any(p.suffix.lower().endswith(x) for x in ('nef', 'jpg')):
+            if p.suffix.lower() in ftypes:
                 yield p
         else:
             yield from walk(p)
@@ -36,13 +40,12 @@ def chunk(paths: Iterable[Path], gb_limit: int) -> Iterator[Path]:
     window = []
 
     for p in paths:
-        rhs = lhs + p.stat().st_size
-        if rhs > gb_limit:
+        size = p.stat().st_size
+        if window and lhs + size > gb_limit:
             yield window.copy()
             window.clear()
             lhs = 0
-        else:
-            lhs = rhs
+        lhs += size
         window.append(p)
 
     if window:
