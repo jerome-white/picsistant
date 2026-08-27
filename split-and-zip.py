@@ -23,14 +23,15 @@ def func(queue: JoinableQueue, output: Path):
         queue.task_done()
 
 def walk(root: Path) -> Iterator[Path]:
-    ftypes = {
+    extensions = {
         '.nef',
         '.jpg',
     }
 
     for p in root.iterdir():
         if not p.is_dir():
-            if p.suffix.lower() in ftypes:
+            ftype = p.suffix.lower()
+            if ftype in extensions:
                 yield p
         else:
             yield from walk(p)
