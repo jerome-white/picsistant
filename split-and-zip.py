@@ -15,7 +15,7 @@ def func(queue: JoinableQueue, output: Path):
         dest = (output
                 .joinpath(fname)
                 .with_suffix('.zip'))
-        Logger.info('%s (%d)', dest, len(images))
+        Logger.info('%s (N=%d)', dest, len(images))
 
         with ZipFile(dest, 'w', compression=ZIP_DEFLATED) as fp:
             for i in images:
