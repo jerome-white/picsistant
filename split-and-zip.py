@@ -12,7 +12,9 @@ def func(queue: JoinableQueue, output: Path):
         images = queue.get()
 
         fname = uuid.uuid4().hex
-        dest = output.joinpath(fname).with_suffix('.zip')
+        dest = (output
+                .joinpath(fname)
+                .with_suffix('.zip'))
         Logger.info('%s (%d)', dest, len(images))
 
         with ZipFile(dest, 'w', compression=ZIP_DEFLATED) as fp:
