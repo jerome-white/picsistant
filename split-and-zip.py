@@ -1,29 +1,68 @@
 import uuid
+import functools as ft
 from typing import Iterator, Iterable
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZIP_STORED
 from argparse import ArgumentParser
-from multiprocessing import Pool, JoinableQueue
+from dataclasses import dataclass
+from multiprocessing import Pool
 
 from pictilities import Logger
 
-def func(queue: JoinableQueue, output: Path):
-    while True:
-        images = queue.get()
+#
+#
+#
+class ArchiveNamer:
+    def __init__(self, root: Path):
+        self.root = root
 
-        fname = uuid.uuid4().hex
-        dest = (output
-                .joinpath(fname)
+    def __next__(self) -> str:
+        return uuid.uuid4().hex
+
+    def to_path(self) -> Path:
+        return (self
+                .root
+                .joinpath(next(self))
                 .with_suffix('.zip'))
-        Logger.info('%s (N=%d)', dest, len(images))
 
-        with ZipFile(dest, 'w', compression=ZIP_DEFLATED) as fp:
-            for i in images:
-                arcname = Path(fname, i.name)
-                fp.write(i, arcname=arcname)
+class ArchiveManager:
+    _central_directory_entry = 46
+    _eocd_record = 22
+    _local_header = 30
+    _zip64_eocd_locator = 20
+    _zip64_eocd_record = 56
+    _zip64_extra_field = 20
 
-        queue.task_done()
+    def __init__(self, namer: ArchiveNamer, byte_limit: float):
+        self.namer = namer
+        self.byte_limit = byte_limit
+        self.overhead = (self._eocd_record +
+                         self._zip64_eocd_record +
+                         self._zip64_eocd_locator)
+        self.prefix_len = len(f'{next(self.namer)}/')
 
+    def size(self, path: Path) -> int:
+        name = self.prefix_len + len(path.name.encode())
+        member = (2 *
+                  (name + self._zip64_extra_field) +
+                  self._local_header +
+                  self._central_directory_entry)
+
+        stat = path.stat()
+        bytes_ = stat.st_size + member
+        if bytes_ + self.overhead > self.byte_limit:
+            raise OverflowError(f'{path} too large: {bytes_}')
+
+        return bytes_
+
+@dataclass
+class Task:
+    images: list[Path]
+    output: Path
+
+#
+#
+#
 def walk(root: Path) -> Iterator[Path]:
     extensions = {
         '.nef',
@@ -38,38 +77,55 @@ def walk(root: Path) -> Iterator[Path]:
         else:
             yield from walk(p)
 
-def chunk(paths: Iterable[Path], gb_limit: int) -> Iterator[Path]:
-    lhs = 0
+
+def chunk(
+        paths: Iterable[Path],
+        archiver: ArchiveManager,
+) -> Iterator[list[Path]]:
+    lhs = archiver.overhead
     window = []
 
     for p in paths:
-        size = p.stat().st_size
-        if window and lhs + size > gb_limit:
+        size = archiver.size(p)
+        if window and lhs + size > archiver.byte_limit:
             yield window.copy()
             window.clear()
-            lhs = 0
+            lhs = archiver.overhead
         lhs += size
         window.append(p)
 
     if window:
         yield window
 
+def tasks(chunks: Iterable[list[Path]], namer: ArchiveNamer) -> Iterator[Task]:
+    for c in chunks:
+        yield Task(c, namer.to_path()) # do not lift!
+
+def func(task: Task):
+    Logger.info('%s (N=%d)', task.output, len(task.images))
+
+    with ZipFile(task.output, 'w', compression=ZIP_STORED) as fp:
+        for i in task.images:
+            arcname = Path(task.output.stem, i.name)
+            fp.write(i, arcname=arcname)
+
 if __name__ == '__main__':
     arguments = ArgumentParser()
     arguments.add_argument('--images', type=Path)
     arguments.add_argument('--output', type=Path)
-    arguments.add_argument('--gb-limit', type=int)
+    arguments.add_argument('--gb-limit', type=float)
     arguments.add_argument('--workers', type=int)
     args = arguments.parse_args()
 
-    queue = JoinableQueue()
-    initargs = (
-        queue,
-        args.output,
-    )
+    with Pool(args.workers) as pool:
+        namer = ArchiveNamer(args.output)
 
-    with Pool(args.workers, func, initargs):
-        gb_limit = args.gb_limit * (2 ** 30)
-        for p in chunk(walk(args.images), gb_limit):
-            queue.put(p)
-        queue.join()
+        byte_limit = args.gb_limit * 1e9
+        archiver = ArchiveManager(namer, byte_limit)
+
+        iterable = walk(args.images)
+        iterable = chunk(iterable, archiver)
+        iterable = tasks(iterable, namer)
+
+        for _ in pool.imap_unordered(func, iterable):
+            pass
