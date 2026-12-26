@@ -14,3 +14,4 @@ sqlite> PRAGMA table_info(ZASSET);
 
 * [uuid](https://man7.org/linux/man-pages/man3/uuid.3.html)
 * [ExifTool](https://exiftool.org)
+* [osxphotos](https://github.com/RhetTbull/osxphotos) (`mac-photos-rm.py`)
