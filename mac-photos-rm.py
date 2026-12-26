@@ -18,13 +18,11 @@ def locate(photos):
 
 if __name__ == '__main__':
     arguments = ArgumentParser()
-    arguments.add_argument('--photos-db', type=Path)
+    arguments.add_argument('--photos-db')
     arguments.add_argument('--dry-run', action='store_true')
     args = arguments.parse_args()
 
-    # Accepts the library package, its Photos.sqlite, or None (the
-    # system library)
-    db = osxphotos.PhotosDB(dbfile=args.photos_db and str(args.photos_db))
+    db = osxphotos.PhotosDB(dbfile=args.photos_db)
     for path in locate(deleted(db)):
         Logger.info(path)
         if not args.dry_run:
