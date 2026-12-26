@@ -6,12 +6,13 @@ import osxphotos
 from pictilities import Logger
 
 def deleted(db):
-    yield from db.photos(intrash=True)
+    for p in db.photos(intrash=True):
+        if p.ismissing:
+            Logger.warning(f'{p.uuid}: not downloaded from iCloud; skipping')
+        yield p
 
 def locate(photos):
     for p in photos:
-        if p.ismissing:
-            Logger.warning(f'{p.uuid}: original not on disk')
         for i in (p.path, p.path_raw, p.path_live_photo):
             if i is not None:
                 yield Path(i)
