@@ -2,7 +2,8 @@ import itertools as it
 from pathlib import Path
 from argparse import ArgumentParser
 
-import osxphotos
+from osxphotos import PhotosDB
+from send2trash import send2trash
 
 from pictilities import Logger
 
@@ -27,8 +28,8 @@ if __name__ == '__main__':
     arguments.add_argument('--dry-run', action='store_true')
     args = arguments.parse_args()
 
-    db = osxphotos.PhotosDB(dbfile=args.photos_db)
+    db = PhotosDB(dbfile=args.photos_db)
     for path in deleted(db):
         Logger.info(path)
         if not args.dry_run:
-            path.unlink(missing_ok=True)
+            send2trash(path)
