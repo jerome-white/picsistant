@@ -33,16 +33,17 @@ class ArchiveManager:
     _zip64_eocd_record = 56
     _zip64_extra_field = 20
 
-    def __init__(self, namer: ArchiveNamer, byte_limit: float):
+    def __init__(self, namer: ArchiveNamer, byte_limit: float, root: Path):
         self.namer = namer
         self.byte_limit = byte_limit
+        self.root = root
         self.overhead = (self._eocd_record +
                          self._zip64_eocd_record +
                          self._zip64_eocd_locator)
         self.prefix_len = len(f'{next(self.namer)}/')
 
     def size(self, path: Path) -> int:
-        name = self.prefix_len + len(path.name.encode())
+        name = self.prefix_len + len(str(member_name(self.root, path)).encode())
         member = (2 *
                   (name + self._zip64_extra_field) +
                   self._local_header +
@@ -57,12 +58,17 @@ class ArchiveManager:
 
 @dataclass
 class Task:
+    root: Path
     images: list[Path]
     output: Path
 
 #
 #
 #
+def member_name(root: Path, path: Path) -> Path:
+    """Name a file is stored under inside its archive: its path relative to --images."""
+    return path.relative_to(root)
+
 def walk(root: Path) -> Iterator[Path]:
     extensions = {
         '.nef',
@@ -97,16 +103,16 @@ def chunk(
     if window:
         yield window
 
-def tasks(chunks: Iterable[list[Path]], namer: ArchiveNamer) -> Iterator[Task]:
+def tasks(chunks: Iterable[list[Path]], namer: ArchiveNamer, root: Path) -> Iterator[Task]:
     for c in chunks:
-        yield Task(c, namer.to_path()) # do not lift!
+        yield Task(root, c, namer.to_path()) # do not lift!
 
 def func(task: Task):
     Logger.info('%s (N=%d)', task.output, len(task.images))
 
     with ZipFile(task.output, 'w', compression=ZIP_STORED) as fp:
         for i in task.images:
-            arcname = Path(task.output.stem, i.name)
+            arcname = Path(task.output.stem, member_name(task.root, i))
             fp.write(i, arcname=arcname)
 
 if __name__ == '__main__':
@@ -121,11 +127,11 @@ if __name__ == '__main__':
         namer = ArchiveNamer(args.output)
 
         byte_limit = args.gb_limit * 1e9
-        archiver = ArchiveManager(namer, byte_limit)
+        archiver = ArchiveManager(namer, byte_limit, args.images)
 
         iterable = walk(args.images)
         iterable = chunk(iterable, archiver)
-        iterable = tasks(iterable, namer)
+        iterable = tasks(iterable, namer, args.images)
 
         for _ in pool.imap_unordered(func, iterable):
             pass
